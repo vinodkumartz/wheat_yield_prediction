@@ -1,0 +1,1856 @@
+Yes. I can rewrite the architecture discussion here as a clean, structured **master architecture document** so we can continue the conversation from this point without losing the context.
+
+I’ll treat the uploaded material as the source for the architecture already discussed. 
+
+# GRYLD Prediction System — Complete Architecture Blueprint
+
+## 1. Problem Definition
+
+### Objective
+
+Build an ML/DL system to predict:
+
+> **GRYLD — Grain Yield**
+
+This is a **regression problem**.
+
+### Input categories
+
+The dataset contains:
+
+**Categorical**
+
+* Environment
+* Genotypes
+* Stages
+
+**Environmental**
+
+* Temperature
+* Relative Humidity
+* Bright sunshine hours
+* Rainfall
+* Evaporation
+* Wind speed
+
+**Phenological**
+
+* DTB
+* DTHD
+* DAYSFL
+* DAYSMT
+
+**Plant**
+
+* PH
+* TGW
+
+**Vegetation**
+
+* NDVI_GC
+* NDVI_H
+* NDVI_A
+* NDVI_GF
+* NDVI_M
+
+**Canopy temperature**
+
+* CT_H
+* CT_A
+* CT_GF
+* CT_M
+
+**Target**
+
+* GRYLD
+
+---
+
+# 2. Architecture Family Overview
+
+We should not treat this as one model only.
+
+The complete research architecture should contain several levels:
+
+```text
+                 GRYLD Prediction
+                       │
+       ┌───────────────┴────────────────┐
+       │                                │
+ Traditional ML                   Deep Learning
+       │                                │
+ ┌─────┼─────────────┐             ┌────┴────┐
+ │     │             │             │         │
+RF   XGBoost      CatBoost         MLP      GNN
+ │     │             │                       │
+ │     │             │              ┌────────┼────────┐
+ │     │             │              │        │        │
+ │     │             │             GCN   GraphSAGE   GAT
+ │     │             │                                  │
+ └─────┴─────────────┴──────────────────────────────────┘
+                                                        │
+                                                       HGT
+                                                        │
+                                      ┌─────────────────┴─────────────────┐
+                                      │                                   │
+                                 GNN + XGBoost                     GNN + Transformer
+                                      │                                   │
+                                      └─────────────────┬─────────────────┘
+                                                        │
+                                             HGT + Transformer + XGBoost
+                                                        │
+                                                   Multi-Graph
+                                                        │
+                                          Multi-Graph + Transformer
+```
+
+---
+
+# 3. Architecture A0 — Statistical Baseline
+
+Before ML, establish a simple baseline.
+
+### Models
+
+```text
+Mean prediction
+Median prediction
+```
+
+Prediction:
+
+$$
+\hat{y} = \bar{y}
+$$
+
+### Purpose
+
+This tells us whether our ML models are actually learning anything useful.
+
+---
+
+# 4. Architecture A1 — Linear Models
+
+### Models
+
+```text
+Linear Regression
+Ridge
+ElasticNet
+```
+
+### Pipeline
+
+```text
+Raw Dataset
+     ↓
+Missing-value handling
+     ↓
+Categorical encoding
+     ↓
+Numerical scaling
+     ↓
+Linear/Ridge/ElasticNet
+     ↓
+GRYLD
+```
+
+### Purpose
+
+Determine how much of GRYLD can be explained through approximately linear relationships.
+
+---
+
+# 5. Architecture A2 — Random Forest
+
+```text
+Dataset
+   ↓
+Preprocessing
+   ↓
+Random Forest
+   ↓
+GRYLD
+```
+
+Useful because agricultural/environmental relationships are usually nonlinear.
+
+For example:
+
+```text
+Temperature × Genotype
+NDVI × Stage
+Canopy Temperature × Environment
+TGW × Genotype
+```
+
+---
+
+# 6. Architecture A3 — XGBoost
+
+This should be one of the **most important baselines**.
+
+```text
+                 Dataset
+                    │
+          ┌─────────┴─────────┐
+          ↓                   ↓
+     Categorical            Numerical
+      features               features
+          │                   │
+          └─────────┬─────────┘
+                    ↓
+                 XGBoost
+                    ↓
+                  GRYLD
+```
+
+Important hyperparameters:
+
+```text
+n_estimators
+max_depth
+learning_rate
+subsample
+colsample_bytree
+min_child_weight
+gamma
+reg_alpha
+reg_lambda
+```
+
+XGBoost may be extremely competitive on this type of tabular data.
+
+Therefore, every proposed GNN architecture must be compared against it.
+
+---
+
+# 7. Architecture A4 — CatBoost
+
+Because the dataset contains:
+
+```text
+Environment
+Genotypes
+Stages
+```
+
+CatBoost is another important baseline.
+
+```text
+Categorical features
+        +
+Numerical features
+        ↓
+     CatBoost
+        ↓
+      GRYLD
+```
+
+Important hyperparameters:
+
+```text
+iterations
+depth
+learning_rate
+l2_leaf_reg
+random_strength
+bagging_temperature
+```
+
+---
+
+# 8. Architecture A5 — LightGBM
+
+Another strong tree-based baseline:
+
+```text
+Dataset
+   ↓
+LightGBM
+   ↓
+GRYLD
+```
+
+This gives us three major gradient-boosting comparisons:
+
+```text
+XGBoost
+CatBoost
+LightGBM
+```
+
+---
+
+# 9. Architecture A6 — MLP
+
+This becomes the basic neural-network baseline.
+
+```text
+Environment ──→ Embedding ──┐
+Genotype ─────→ Embedding ──┤
+Stage ────────→ Embedding ──┤
+                             ├→ Concatenate
+Numerical features ─────────┘
+                             ↓
+                         Dense 256
+                             ↓
+                           ReLU
+                             ↓
+                          Dropout
+                             ↓
+                         Dense 128
+                             ↓
+                           ReLU
+                             ↓
+                          Dropout
+                             ↓
+                         Dense 64
+                             ↓
+                           ReLU
+                             ↓
+                         Dense 1
+                             ↓
+                           GRYLD
+```
+
+---
+
+# 10. Architecture G1 — GCN
+
+Now we introduce graph learning.
+
+```text
+Graph
+  ↓
+Node Features
+  ↓
+GCN Layer
+  ↓
+ReLU
+  ↓
+GCN Layer
+  ↓
+ReLU
+  ↓
+Node Embedding
+  ↓
+MLP
+  ↓
+GRYLD
+```
+
+### Typical configuration
+
+```text
+GCN hidden dimension: 128
+GCN hidden dimension: 64
+Dropout: 0.2–0.5
+Output: 1
+```
+
+### Research question
+
+> Does relational information improve yield prediction compared with tabular ML?
+
+---
+
+# 11. Architecture G2 — GraphSAGE
+
+GraphSAGE aggregates neighbouring information.
+
+```text
+Node
+ │
+ ├── Neighbour 1
+ ├── Neighbour 2
+ ├── Neighbour 3
+ └── Neighbour 4
+        ↓
+   Aggregation
+        ↓
+Node Representation
+```
+
+Possible aggregation:
+
+```text
+Mean
+Sum
+Max
+Pooling
+```
+
+Architecture:
+
+```text
+Node Features
+      ↓
+GraphSAGE Layer 1
+      ↓
+ReLU
+      ↓
+GraphSAGE Layer 2
+      ↓
+ReLU
+      ↓
+Embedding
+      ↓
+MLP
+      ↓
+GRYLD
+```
+
+---
+
+# 12. Architecture G3 — GAT
+
+GAT introduces attention.
+
+Instead of treating every neighbour equally:
+
+```text
+Neighbour A → 0.10
+Neighbour B → 0.65
+Neighbour C → 0.25
+```
+
+the network learns which relationships matter.
+
+```text
+Node Features
+      ↓
+GAT Layer
+      ↓
+Multi-head Attention
+      ↓
+GAT Layer
+      ↓
+Multi-head Attention
+      ↓
+Graph Embedding
+      ↓
+MLP
+      ↓
+GRYLD
+```
+
+This is especially interesting for:
+
+```text
+Genotype
+Environment
+Stage
+```
+
+relationships.
+
+---
+
+# 13. Architecture G4 — HGT
+
+### HGT = Heterogeneous Graph Transformer
+
+This becomes important because the dataset contains multiple entity types.
+
+Instead of treating everything as one node type:
+
+```text
+Environment
+Genotype
+Observation
+Stage
+```
+
+can be different node types.
+
+Possible relations:
+
+```text
+Environment ──contains──→ Observation
+
+Genotype ──produces──→ Observation
+
+Observation ──measured_at──→ Stage
+```
+
+Architecture:
+
+```text
+Environment Embedding
+        │
+Genotype Embedding
+        │
+Stage Embedding
+        │
+Observation Features
+        │
+        ↓
+Heterogeneous Graph
+        ↓
+HGT Layer 1
+        ↓
+HGT Layer 2
+        ↓
+Graph Representation
+        ↓
+MLP
+        ↓
+GRYLD
+```
+
+This is one of the strongest candidates because it explicitly represents different relationship types.
+
+---
+
+# 14. Graph Construction — Critical Component
+
+The GNN architecture is only as good as the graph.
+
+There are several possible graph designs.
+
+---
+
+## Graph Design 1 — Observation-as-node
+
+Every dataset row becomes a node.
+
+```text
+Row 1 → Node 1
+Row 2 → Node 2
+Row 3 → Node 3
+...
+```
+
+Node features:
+
+```text
+Temperature
+RH
+Sunshine
+Rainfall
+Evaporation
+Wind
+DTB
+DTHD
+DAYSFL
+DAYSMT
+PH
+TGW
+NDVI*
+CT*
+```
+
+Categorical variables can be represented through embeddings.
+
+---
+
+# 15. Graph Design 2 — KNN Similarity Graph
+
+Connect observations based on similarity.
+
+For each node:
+
+```text
+Node 1
+ ├── Node 4
+ ├── Node 7
+ ├── Node 9
+ ├── Node 12
+ └── Node 15
+```
+
+Possible:
+
+```text
+K = 3
+K = 5
+K = 10
+```
+
+Distance can be calculated from normalized numerical features and/or learned representations.
+
+---
+
+# 16. Graph Design 3 — Genotype–Environment Graph
+
+A more domain-oriented graph:
+
+```text
+Environment
+     │
+     ↓
+Observation
+     ↑
+     │
+  Genotype
+```
+
+Then:
+
+```text
+Observation
+     ↓
+   Stage
+```
+
+This gives us a heterogeneous graph:
+
+```text
+Environment
+Genotype
+Observation
+Stage
+```
+
+---
+
+# 17. Graph Design 4 — Stage Graph
+
+Your dataset has stage-related measurements:
+
+```text
+NDVI_GC
+NDVI_H
+NDVI_A
+NDVI_GF
+NDVI_M
+```
+
+and:
+
+```text
+CT_H
+CT_A
+CT_GF
+CT_M
+```
+
+This suggests a stage progression:
+
+```text
+GC
+ ↓
+H
+ ↓
+A
+ ↓
+GF
+ ↓
+M
+```
+
+This should not necessarily be treated as five unrelated categorical values.
+
+There may be meaningful sequential information.
+
+---
+
+# 18. Stage-Aware Representation
+
+Instead of flattening everything:
+
+```text
+NDVI_GC
+NDVI_H
+NDVI_A
+NDVI_GF
+NDVI_M
+```
+
+we can represent:
+
+```text
+GC → NDVI
+H  → NDVI + CT
+A  → NDVI + CT
+GF → NDVI + CT
+M  → NDVI + CT
+```
+
+Then use attention:
+
+```text
+Stage 1 ─┐
+Stage 2 ─┤
+Stage 3 ─┼→ Transformer → Growth Representation
+Stage 4 ─┤
+Stage 5 ─┘
+```
+
+---
+
+# 19. Feature Group Architecture
+
+Rather than treating every variable identically, divide them into domain groups.
+
+### Group 1 — Environment
+
+```text
+Temperature
+Relative Humidity
+Bright sunshine hours
+Rainfall
+Evaporation
+Wind speed
+```
+
+### Group 2 — Phenology
+
+```text
+DTB
+DTHD
+DAYSFL
+DAYSMT
+```
+
+### Group 3 — Plant morphology
+
+```text
+PH
+```
+
+### Group 4 — Grain characteristics
+
+```text
+TGW
+```
+
+### Group 5 — Vegetation
+
+```text
+NDVI_GC
+NDVI_H
+NDVI_A
+NDVI_GF
+NDVI_M
+```
+
+### Group 6 — Canopy temperature
+
+```text
+CT_H
+CT_A
+CT_GF
+CT_M
+```
+
+This allows us to build specialized encoders.
+
+```text
+Environment Encoder
+Phenology Encoder
+Plant Encoder
+Grain Encoder
+NDVI Encoder
+CT Encoder
+        ↓
+      Fusion
+```
+
+---
+
+# 20. Hybrid Architecture H1 — GNN + MLP
+
+Instead of using only graph embeddings:
+
+```text
+             Dataset
+                │
+       ┌────────┴────────┐
+       ↓                 ↓
+      GNN               MLP
+       ↓                 ↓
+Graph Embedding    Feature Embedding
+       │                 │
+       └────────┬────────┘
+                ↓
+           Concatenate
+                ↓
+               MLP
+                ↓
+              GRYLD
+```
+
+This allows the model to retain:
+
+```text
+raw feature information
+```
+
+and:
+
+```text
+relational information
+```
+
+simultaneously.
+
+---
+
+# 21. Hybrid Architecture H2 — GAT + XGBoost
+
+This is a particularly practical architecture.
+
+### Step 1
+
+Train GAT:
+
+```text
+Graph
+ ↓
+GAT
+ ↓
+Graph Embedding
+```
+
+### Step 2
+
+Combine:
+
+```text
+Original Features
+       +
+GAT Embedding
+       ↓
+    XGBoost
+       ↓
+     GRYLD
+```
+
+Complete architecture:
+
+```text
+                  Dataset
+                     │
+          ┌──────────┴──────────┐
+          ↓                     ↓
+         GAT              Original Features
+          ↓                     │
+   Graph Embedding              │
+          │                     │
+          └──────────┬──────────┘
+                     ↓
+                 Fusion
+                     ↓
+                  XGBoost
+                     ↓
+                   GRYLD
+```
+
+---
+
+# 22. Hybrid Architecture H3 — GraphSAGE + XGBoost
+
+Same concept:
+
+```text
+Graph
+ ↓
+GraphSAGE
+ ↓
+Graph Embedding
+       +
+Original Features
+ ↓
+XGBoost
+ ↓
+GRYLD
+```
+
+Useful for comparison with GAT + XGBoost.
+
+---
+
+# 23. Hybrid Architecture H4 — HGT + XGBoost
+
+This is stronger because HGT understands different node/edge types.
+
+```text
+                 Dataset
+                    │
+          ┌─────────┴─────────┐
+          ↓                   ↓
+         HGT             Raw Features
+          ↓                   ↓
+ Graph Representation    Feature Vector
+          │                   │
+          └─────────┬─────────┘
+                    ↓
+                 XGBoost
+                    ↓
+                  GRYLD
+```
+
+This allows XGBoost to receive:
+
+```text
+Original environmental information
++
+Phenological information
++
+Plant information
++
+Vegetation information
++
+Canopy information
++
+Graph-derived relational information
+```
+
+---
+
+# 24. Hybrid Architecture H5 — GAT + Transformer
+
+Two different learning mechanisms:
+
+### GAT
+
+Learns:
+
+> Relationships between nodes.
+
+### Transformer
+
+Learns:
+
+> Relationships between features/stages.
+
+Architecture:
+
+```text
+                    Dataset
+                       │
+             ┌─────────┴─────────┐
+             ↓                   ↓
+            GAT             Feature Encoder
+             ↓                   ↓
+       Graph Embedding       Transformer
+             │                   │
+             └─────────┬─────────┘
+                       ↓
+                     Fusion
+                       ↓
+                      MLP
+                       ↓
+                     GRYLD
+```
+
+---
+
+# 25. Hybrid Architecture H6 — HGT + Transformer
+
+```text
+Environment
+Genotype
+Stage
+Observation
+     │
+     ↓
+Heterogeneous Graph
+     │
+     ↓
+    HGT
+     │
+     ↓
+Graph Representation
+     │
+     ↓
+Transformer
+     │
+     ↓
+Stage-aware Representation
+     │
+     ↓
+MLP
+     │
+     ↓
+GRYLD
+```
+
+The model separates:
+
+```text
+Graph relationship learning
+```
+
+from:
+
+```text
+Stage/feature attention learning
+```
+
+---
+
+# 26. Advanced Architecture H7 — GAT + Transformer + XGBoost
+
+```text
+                       Dataset
+                          │
+            ┌─────────────┼─────────────┐
+            ↓             ↓             ↓
+       Categorical     Numerical       Graph
+       Embeddings       Features         │
+            │             │              ↓
+            │             │             GAT
+            │             │              │
+            └──────┬──────┘              ↓
+                   ↓               Graph Embedding
+             Feature Encoder             │
+                   │                     │
+                   └──────────┬──────────┘
+                              ↓
+                         Transformer
+                              ↓
+                       Hybrid Embedding
+                              │
+                     ┌────────┴────────┐
+                     ↓                 ↓
+                   MLP             XGBoost
+                     │                 │
+                     └────────┬────────┘
+                              ↓
+                            GRYLD
+```
+
+---
+
+# 27. Main Candidate — H8
+
+## HGT + Transformer + XGBoost
+
+This is the architecture I would currently designate as the **primary candidate**.
+
+```text
+                         DATASET
+                            │
+             ┌──────────────┴──────────────┐
+             ↓                             ↓
+       Categorical                     Numerical
+        Features                         Features
+             │                             │
+       Embeddings                     Normalization
+             │                             │
+             └──────────────┬──────────────┘
+                            ↓
+                  Feature Representation
+                            │
+                            ↓
+               Heterogeneous Graph
+                            │
+          ┌─────────────────┼─────────────────┐
+          ↓                 ↓                 ↓
+    Environment         Genotype            Stage
+       Nodes              Nodes              Nodes
+          │                 │                 │
+          └─────────────────┼─────────────────┘
+                            ↓
+                           HGT
+                            ↓
+                  Graph Representation
+                            ↓
+                       Transformer
+                            ↓
+                 Stage-aware Embedding
+                            │
+                 ┌──────────┴──────────┐
+                 ↓                     ↓
+          Graph Representation    Original Features
+                 │                     │
+                 └──────────┬──────────┘
+                            ↓
+                         XGBoost
+                            ↓
+                          GRYLD
+```
+
+---
+
+# 28. Multi-Graph Architecture H9
+
+Instead of using only one graph, create multiple relationship graphs.
+
+### Graph 1 — Genotype–Environment
+
+```text
+Genotype
+    │
+    ↓
+Observation
+    ↑
+    │
+Environment
+```
+
+### Graph 2 — Similarity
+
+```text
+Observation 1 ↔ Observation 2
+Observation 2 ↔ Observation 3
+Observation 3 ↔ Observation 4
+```
+
+### Graph 3 — Stage
+
+```text
+GC → H → A → GF → M
+```
+
+Then:
+
+```text
+Graph 1 ──→ GNN 1 ──┐
+                     │
+Graph 2 ──→ GNN 2 ──┼→ Fusion
+                     │
+Graph 3 ──→ GNN 3 ──┘
+                     ↓
+                    MLP
+                     ↓
+                   GRYLD
+```
+
+---
+
+# 29. H10 — Full Research Architecture
+
+The highest-complexity architecture would be:
+
+> **Multi-Graph HGT/GAT + Stage Transformer + XGBoost**
+
+```text
+                         DATASET
+                            │
+                ┌───────────┴───────────┐
+                ↓                       ↓
+          Feature Encoder        Categorical Encoder
+                │                       │
+                └───────────┬───────────┘
+                            ↓
+                   GRAPH SYSTEM
+                            │
+        ┌───────────────────┼───────────────────┐
+        ↓                   ↓                   ↓
+ Genotype–Environment   Similarity Graph    Stage Graph
+        Graph                   │                   │
+        ↓                       ↓                   ↓
+       HGT                    GAT/SAGE              GAT
+        ↓                       ↓                   ↓
+ Graph Embedding       Similarity Embedding   Stage Embedding
+        │                       │                   │
+        └───────────────────────┼───────────────────┘
+                                ↓
+                              Fusion
+                                ↓
+                           Transformer
+                                ↓
+                       Global Representation
+                                │
+                    ┌───────────┴───────────┐
+                    ↓                       ↓
+               Neural Head              XGBoost
+                    │                       │
+                    └───────────┬───────────┘
+                                ↓
+                          Final Prediction
+                                ↓
+                              GRYLD
+```
+
+---
+
+# 30. Important Data Representation Decision
+
+Before implementing any GNN, we must answer:
+
+> **What exactly does one row represent?**
+
+Possible interpretation:
+
+### Option A
+
+```text
+One row =
+Genotype × Environment × Stage observation
+```
+
+or:
+
+### Option B
+
+```text
+One row =
+Experimental plot
+```
+
+with repeated measurements:
+
+```text
+GC
+H
+A
+GF
+M
+```
+
+If it is Option B, then we have a much stronger opportunity to construct a **stage/temporal graph**.
+
+This needs to be established before finalizing the graph.
+
+---
+
+# 31. Temporal / Stage Availability
+
+We also need to determine:
+
+> When was every variable measured?
+
+For example:
+
+```text
+Temperature
+RH
+Rainfall
+```
+
+may be available throughout the experiment.
+
+But:
+
+```text
+TGW
+NDVI_M
+CT_M
+DAYSMT
+```
+
+may only become available later.
+
+Therefore, there are two different possible tasks:
+
+### Task 1 — Final yield prediction
+
+Use all valid measurements.
+
+### Task 2 — Early yield prediction
+
+Only use measurements available up to a specific stage.
+
+These must not be mixed.
+
+---
+
+# 32. Data Leakage Prevention
+
+This is one of the most important parts of the architecture.
+
+The pipeline must ensure:
+
+```text
+Training data
+     ↓
+Fit preprocessing
+     ↓
+Transform validation/test
+```
+
+Never:
+
+```text
+Full dataset
+     ↓
+Fit scaler/encoder
+     ↓
+Train/test split
+```
+
+Similarly, graph construction must be checked for leakage.
+
+---
+
+# 33. Numerical Preprocessing
+
+For neural models:
+
+```text
+StandardScaler
+```
+
+or potentially:
+
+```text
+RobustScaler
+```
+
+For each feature:
+
+$$
+x'=\frac{x-\mu}{\sigma}
+$$
+
+The scaler must be fitted only on the training set.
+
+---
+
+# 34. Categorical Processing
+
+Use embeddings for:
+
+```text
+Environment
+Genotypes
+Stages
+```
+
+For example:
+
+```text
+Genotype
+   ↓
+Embedding
+   ↓
+Dense representation
+```
+
+Do not treat:
+
+```text
+Genotype 1
+Genotype 2
+Genotype 3
+```
+
+as numerical quantities.
+
+---
+
+# 35. Feature Group Encoders
+
+A more advanced model can have:
+
+```text
+Environment Encoder
+        ↓
+Environment embedding
+
+Phenology Encoder
+        ↓
+Phenology embedding
+
+Plant Encoder
+        ↓
+Plant embedding
+
+Vegetation Encoder
+        ↓
+Vegetation embedding
+
+Canopy Encoder
+        ↓
+Canopy embedding
+```
+
+Then:
+
+```text
+All embeddings
+      ↓
+Fusion
+      ↓
+Graph/Transformer
+```
+
+---
+
+# 36. Target and Loss
+
+Target:
+
+```text
+GRYLD
+```
+
+Primary losses:
+
+### MSE
+
+$$
+L_{MSE} =
+\frac{1}{N}\sum_i(y_i-\hat y_i)^2
+$$
+
+### MAE
+
+$$
+L_{MAE} =
+\frac{1}{N}\sum_i|y_i-\hat y_i|
+$$
+
+### Huber
+
+Can be evaluated if outliers are significant.
+
+---
+
+# 37. Evaluation Metrics
+
+At minimum:
+
+```text
+MAE
+RMSE
+R²
+```
+
+Potentially:
+
+```text
+MAPE
+```
+
+depending on whether it is statistically appropriate for GRYLD.
+
+---
+
+# 38. Train/Test Strategy
+
+Do not rely only on a random split.
+
+### Baseline split
+
+```text
+80% Train
+20% Test
+```
+
+But also evaluate:
+
+### Environment holdout
+
+```text
+Train → E1 E2 E3 E4
+Test  → E5
+```
+
+### Genotype holdout
+
+```text
+Train → G1 ... G20
+Test  → G21 ... G25
+```
+
+### Genotype × Environment holdout
+
+Hold out combinations that the model has never seen.
+
+This is much more informative for determining whether the model actually generalizes.
+
+---
+
+# 39. Ablation Architecture
+
+For the final model, every major component must be tested independently.
+
+| Experiment | HGT | Transformer | XGBoost | Purpose               |
+| ---------- | --: | ----------: | ------: | --------------------- |
+| E1         |   ❌ |           ❌ |       ✅ | XGBoost baseline      |
+| E2         |   ✅ |           ❌ |       ❌ | HGT                   |
+| E3         |   ❌ |           ✅ |       ❌ | Transformer           |
+| E4         |   ✅ |           ❌ |       ✅ | HGT + XGBoost         |
+| E5         |   ✅ |           ✅ |       ❌ | HGT + Transformer     |
+| E6         |   ❌ |           ✅ |       ✅ | Transformer + XGBoost |
+| E7         |   ✅ |           ✅ |       ✅ | Full model            |
+
+This allows us to demonstrate whether each component actually contributes.
+
+---
+
+# 40. Hyperparameters
+
+## GNN
+
+```text
+Number of layers
+Hidden dimension
+Embedding dimension
+Dropout
+Aggregation
+Attention heads
+Activation
+Normalization
+```
+
+## Transformer
+
+```text
+Number of layers
+Attention heads
+Embedding dimension
+Feed-forward dimension
+Dropout
+```
+
+## XGBoost
+
+```text
+n_estimators
+max_depth
+learning_rate
+subsample
+colsample_bytree
+min_child_weight
+gamma
+reg_alpha
+reg_lambda
+```
+
+## Training
+
+```text
+Optimizer
+Learning rate
+Weight decay
+Batch size
+Epochs
+Early stopping
+Scheduler
+Random seed
+```
+
+---
+
+# 41. Explainability Architecture
+
+The final system should not only produce:
+
+```text
+Predicted GRYLD = X
+```
+
+It should explain the prediction.
+
+### XGBoost
+
+Use:
+
+```text
+SHAP
+```
+
+to determine feature importance.
+
+### GAT
+
+Analyze:
+
+```text
+Attention weights
+```
+
+### Graph
+
+Analyze:
+
+```text
+Important neighbours
+```
+
+This allows us to answer:
+
+> Which environmental, genetic, phenological and physiological factors contribute most to yield prediction?
+
+---
+
+# 42. Final Experimental Comparison
+
+The complete benchmark should eventually look like:
+
+| Model                                   | MAE ↓ | RMSE ↓ | R² ↑ |
+| --------------------------------------- | ----: | -----: | ---: |
+| Mean                                    |     — |      — |    — |
+| Linear Regression                       |     — |      — |    — |
+| Random Forest                           |     — |      — |    — |
+| XGBoost                                 |     — |      — |    — |
+| CatBoost                                |     — |      — |    — |
+| LightGBM                                |     — |      — |    — |
+| MLP                                     |     — |      — |    — |
+| GCN                                     |     — |      — |    — |
+| GraphSAGE                               |     — |      — |    — |
+| GAT                                     |     — |      — |    — |
+| HGT                                     |     — |      — |    — |
+| GAT + XGBoost                           |     — |      — |    — |
+| HGT + XGBoost                           |     — |      — |    — |
+| GAT + Transformer                       |     — |      — |    — |
+| HGT + Transformer                       |     — |      — |    — |
+| GAT + Transformer + XGBoost             |     — |      — |    — |
+| **HGT + Transformer + XGBoost**         |     — |      — |    — |
+| Multi-Graph GNN                         |     — |      — |    — |
+| **Multi-Graph + Transformer + XGBoost** |     — |      — |    — |
+
+The values must come from actual experiments.
+
+---
+
+# 43. Recommended Development Sequence
+
+We should **not start directly with the most complex architecture**.
+
+The implementation sequence should be:
+
+### Phase 1 — Dataset understanding
+
+```text
+Dataset
+ ↓
+Data dictionary
+ ↓
+Row definition
+ ↓
+Feature availability
+ ↓
+Target definition
+ ↓
+Leakage analysis
+```
+
+### Phase 2 — Preprocessing
+
+```text
+Missing values
+ ↓
+Categorical encoding
+ ↓
+Numerical scaling
+ ↓
+Outlier analysis
+ ↓
+Feature grouping
+```
+
+### Phase 3 — Traditional ML
+
+```text
+Mean
+Linear
+Random Forest
+XGBoost
+CatBoost
+LightGBM
+```
+
+### Phase 4 — Neural baseline
+
+```text
+MLP
+```
+
+### Phase 5 — Graph construction
+
+```text
+Observation graph
+KNN graph
+Genotype–Environment graph
+Stage graph
+```
+
+### Phase 6 — GNN experiments
+
+```text
+GCN
+GraphSAGE
+GAT
+HGT
+```
+
+### Phase 7 — Hybrid models
+
+```text
+GAT + XGBoost
+HGT + XGBoost
+```
+
+### Phase 8 — Transformer
+
+```text
+GAT + Transformer
+HGT + Transformer
+```
+
+### Phase 9 — Main architecture
+
+```text
+HGT
+ +
+Stage-aware Transformer
+ +
+XGBoost
+```
+
+### Phase 10 — Advanced research
+
+```text
+Multi-Graph
+      ↓
+HGT/GAT
+      ↓
+Transformer
+      ↓
+XGBoost
+      ↓
+GRYLD
+```
+
+---
+
+# 44. Recommended Final Architecture
+
+For now, I would define the proposed architecture as:
+
+## **Multi-Relation HGT + Stage-Aware Transformer + XGBoost**
+
+Conceptually:
+
+```text
+                         GRYLD SYSTEM
+                              │
+                              ↓
+                         INPUT DATA
+                              │
+          ┌───────────────────┼───────────────────┐
+          ↓                   ↓                   ↓
+     Environment          Genotype              Stage
+       Features            Features            Features
+          │                   │                   │
+          └───────────────────┼───────────────────┘
+                              ↓
+                     Feature Encoders
+                              ↓
+                  Heterogeneous Graph
+                              ↓
+                            HGT
+                              ↓
+                   Graph Representation
+                              ↓
+                  Stage-Aware Transformer
+                              ↓
+                    Global Representation
+                              │
+                    ┌─────────┴─────────┐
+                    ↓                   ↓
+              Graph Features      Raw Features
+                    │                   │
+                    └─────────┬─────────┘
+                              ↓
+                           XGBoost
+                              ↓
+                       GRYLD Prediction
+```
+
+### Core learning components
+
+| Component       | What it learns                           |
+| --------------- | ---------------------------------------- |
+| Feature Encoder | Numerical/categorical representation     |
+| HGT             | Genotype/environment/stage relationships |
+| Transformer     | Stage and feature interactions           |
+| XGBoost         | Complex nonlinear tabular relationships  |
+| SHAP            | Feature-level explanation                |
+| Attention       | Relationship-level explanation           |
+
+---
+
+# 45. The Architecture Decision We Need to Make Next
+
+Before writing the actual implementation, there are **five things we should freeze**:
+
+### 1. Exact meaning of one row
+
+```text
+What does one record represent?
+```
+
+### 2. Exact graph nodes
+
+For example:
+
+```text
+Environment
+Genotype
+Stage
+Observation
+```
+
+### 3. Exact graph edges
+
+For example:
+
+```text
+Environment → Observation
+Genotype → Observation
+Observation → Stage
+Observation ↔ Observation
+```
+
+### 4. Stage/temporal structure
+
+Determine whether:
+
+```text
+GC → H → A → GF → M
+```
+
+represents a true sequence for the same experimental unit.
+
+### 5. Prediction scenario
+
+Decide between:
+
+```text
+Final GRYLD prediction
+```
+
+and:
+
+```text
+Early GRYLD prediction
+```
+
+because this determines which features are legally available to the model.
+
+---
+
+## Recommended next conversation step
+
+I suggest we **do not code yet**.
+
+First, we should create the **exact GRYLD System Architecture Specification**, containing:
+
+```text
+1. Dataset structure
+2. Data dictionary
+3. Row/observation definition
+4. Node types
+5. Node features
+6. Edge types
+7. Edge features
+8. Graph construction
+9. Feature encoders
+10. HGT architecture
+11. Stage Transformer architecture
+12. XGBoost integration
+13. Tensor dimensions
+14. Training pipeline
+15. Train/validation/test strategy
+16. Leakage prevention
+17. Loss functions
+18. Evaluation metrics
+19. Ablation experiments
+20. Explainability
+21. Experiment tracking
+22. Final inference pipeline
+23. Hardware requirements
+24. Software/library requirements
+25. Complete project folder structure
+```
+
+**That specification should become our master architecture document.** Then we can build the implementation step-by-step from it rather than changing the architecture while coding.
